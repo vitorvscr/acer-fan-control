@@ -1,0 +1,25 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA256
+
+Origin: Acer Fan Control
+Label: Acer Fan Control
+Suite: stable
+Codename: stable
+Architectures: amd64
+Components: main
+Date: Sun, 13 Dec 2026 12:22:41 +0000
+Valid-Until: Mon, 13 Dec 2027 12:22:42 +0000
+Description: Acer Fan Control for Ubuntu amd64
+SHA256:
+ c938e9afed4cb8c714062ce21c9ae0d0157f2331803186cfb8c20c7431003954              847 main/binary-amd64/Packages
+ aeb2bb04e9bf7eea393a56f9f2367cd7ad6888cca6254990e8e7bf5e7a2bdb7e              578 main/binary-amd64/Packages.gz
+SHA512:
+ 4de7c475dd2ae83d45691848c681245e128710f3bf84e6c98a07868f6601436726901b260a5692eeaada70ed0d724ee3e49bfa8322188374d07ca88d1f2df291              847 main/binary-amd64/Packages
+ de6ac4268962e87b2bc1ace2ae80c2675f2e7aed916acc689bae462875ac6eb04f52f2878f766ed3314883cb53ef383ca8e1ae2c967f9388df79caf8dc0c0fb3              578 main/binary-amd64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYIAB0WIQR4zso4hnSNKJqq3U7IWvqajDvQmAUCax6OEgAKCRDIWvqajDvQ
+mBtvAQDPrlzt+fpEB1Ee+3LLw1i7K5oNrYelgYqM9vQwFCA8kAEA2+toI2wLMM73
+DuKFmEBT9sFEw94InTtniUSjUy/DfAA=
+=azKv
+-----END PGP SIGNATURE-----

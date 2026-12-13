@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://vitorvscr.github.io/acer-fan-control/
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /etc/apt/keyrings/acer-fan-control-archive.asc

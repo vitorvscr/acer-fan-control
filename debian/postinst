@@ -1,9 +1,0 @@
-#!/bin/sh
-set -e
-deb-systemd-helper disable acer-fan-control.service >/dev/null
-deb-systemd-helper enable acer-fan-control.socket >/dev/null
-if [ -d /run/systemd/system ]; then
-    deb-systemd-invoke stop acer-fan-control.service || :
-    systemctl daemon-reload
-    deb-systemd-invoke start acer-fan-control.socket || :
-fi
