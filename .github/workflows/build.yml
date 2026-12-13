@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the current package version to Releases and Packages
+        description: Publish or repair Releases, Packages and APT
         type: boolean
         default: false
 
@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y libgtk-4-dev
       - name: Validate and build
         run: |
-          for script in build.sh src/acer-fan-setup debian/postinst debian/postrm debian/prerm; do
+          for script in build.sh scripts/build-apt-repo.sh src/acer-fan-setup debian/postinst debian/postrm debian/prerm; do
             sh -n "$script"
           done
           cargo test --locked
@@ -48,11 +48,13 @@ jobs:
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish)
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       packages: write
+    outputs:
+      apt: ${{ steps.package.outputs.apt }}
     concurrency:
       group: publish-debian-package
       cancel-in-progress: false
@@ -60,13 +62,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: acer-fan-control-deb
           path: dist
-      - uses: oras-project/setup-oras@v2
-        with:
-          version: 1.3.0
       - name: Verify package and determine version
         id: package
         working-directory: dist
@@ -85,13 +85,26 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           fi
+          published=false
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $tag already exists."
-            exit 1
+            published=true
+          fi
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          echo "apt=true" >> "$GITHUB_OUTPUT"
+          if [[ "$published" == true && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            if curl -fsSL https://vitorvscr.github.io/acer-fan-control/dists/stable/main/binary-amd64/Packages |
+                grep -Fx "Version: $version" >/dev/null; then
+              echo "apt=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "registry=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: oras-project/setup-oras@v2
+        if: steps.package.outputs.published == 'false'
+        with:
+          version: 1.3.0
       - name: Publish package to GitHub Packages
+        if: steps.package.outputs.published == 'false'
         working-directory: dist
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -112,6 +125,7 @@ jobs:
             "${deb[0]}:application/vnd.debian.binary-package" \
             "SHA256SUMS:text/plain"
       - name: Publish GitHub Release
+        if: steps.package.outputs.published == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.package.outputs.tag }}
@@ -125,3 +139,63 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Acer Fan Control $TAG" --generate-notes \
             --notes 'Baixe o arquivo .deb para Ubuntu amd64. O arquivo SHA256SUMS permite verificar a integridade do download. Veja o README para instalação, compatibilidade e Secure Boot.'
+
+      - name: Prepare signed APT archive
+        if: steps.package.outputs.apt == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          TAG: ${{ steps.package.outputs.tag }}
+          FINGERPRINT: 78CECA3886748D289AAADD4EC85AFA9A8C3BD098
+        shell: bash
+        run: |
+          if [[ -z "$APT_SIGNING_KEY" ]]; then
+            echo "::error::Configure the repository secret APT_SIGNING_KEY."
+            exit 1
+          fi
+
+          packages=$(mktemp -d)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY"  \
+            --pattern '*.deb' --pattern SHA256SUMS --dir "$packages"
+          (cd "$packages" && sha256sum --check SHA256SUMS)
+
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          chmod 700 "$GNUPGHOME"
+          trap 'gpgconf --homedir "$GNUPGHOME" --kill all; rm -r "$GNUPGHOME"' EXIT
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          unset APT_SIGNING_KEY
+          gpg --batch --list-secret-keys "$FINGERPRINT"
+
+          git worktree add -b apt-publication apt-public origin/gh-pages
+          ./scripts/build-apt-repo.sh "$packages"/acer-fan-control_"${TAG#v}"_amd64.deb "$FINGERPRINT" apt-public
+          gpg --batch --verify apt-public/dists/stable/InRelease
+
+          git -C apt-public add --all
+          if ! git -C apt-public diff --cached --quiet; then
+            git -C apt-public -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Publish signed APT archive for $TAG"
+            git -C apt-public -c credential.helper= \
+              -c 'credential.helper=!gh auth git-credential' push origin HEAD:gh-pages
+          fi
+          mkdir apt-site
+          git -C apt-public archive HEAD | tar -x -C apt-site
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.package.outputs.apt == 'true'
+        with:
+          path: apt-site
+
+  deploy-apt:
+    needs: publish
+    if: needs.publish.outputs.apt == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

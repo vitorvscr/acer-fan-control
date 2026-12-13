@@ -67,9 +67,12 @@ Na tela azul, escolha **Enroll MOK**, confira a impressão digital em **View Key
 
 Com Rust, Cargo e o pacote `libgtk-4-dev` instalados, execute `./build.sh` para gerar o pacote em `dist/`. O GitHub Actions executa os testes com `cargo test --locked` e guarda o `.deb` e seu checksum como artefatos da execução. Tags `vMAJOR.MINOR.PATCH` publicam a versão correspondente em Releases e Packages.
 
-### Manutenção do repositório APT
+### Publicação de versões
 
-Após publicar uma Release, confira o SHA-256 do `.deb` e execute `scripts/build-apt-repo.sh ARQUIVO.deb IMPRESSÃO_DIGITAL DIRETÓRIO` em uma máquina com a chave de assinatura e `dpkg-dev` instalados. Use o checkout do branch `gh-pages` como diretório para preservar os pacotes anteriores. Publique somente os arquivos resultantes. O script renova a validade dos índices por um ano a cada assinatura.
+Atualize a versão em `debian/control`, `Cargo.toml` e `Cargo.lock` e envie o commit para `main`. O GitHub Actions testa e compila o pacote, publica o `.deb` e o checksum em Releases, envia o mesmo pacote ao GHCR e atualiza o APT assinado pelo GitHub Pages. Tags de versão também acionam a esteira.
+
+O repositório usa o segredo `APT_SIGNING_KEY` para assinar o APT. Para repetir a publicação de uma versão após uma falha, execute **Build Debian package** com a opção de publicação habilitada. O APT reutiliza o `.deb` da Release existente.
+
 
 ## Licença
 
