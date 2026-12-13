@@ -1,5 +1,7 @@
 # Ventoinhas Acer Nitro
 
+<img src="data/icons/96x96/apps/io.github.vitorvscr.AcerFanControl.png" alt="Ícone Acer Fan Control" width="96" height="96">
+
 [![Build](https://github.com/vitorvscr/acer-fan-control/actions/workflows/build.yml/badge.svg)](https://github.com/vitorvscr/acer-fan-control/actions/workflows/build.yml)
 [![Versão](https://img.shields.io/github/v/release/vitorvscr/acer-fan-control)](https://github.com/vitorvscr/acer-fan-control/releases/latest)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
@@ -16,19 +18,42 @@ As barras de CPU e GPU aplicam os ajustes em passos de 1% conforme você as move
 Baixe o arquivo `.deb` em [Releases](https://github.com/vitorvscr/acer-fan-control/releases/latest). No diretório do download, instale com:
 
 ```sh
-sudo apt install ./acer-fan-control_0.3.1_amd64.deb
+sudo apt install ./acer-fan-control_0.3.2_amd64.deb
 ```
 
 Para verificar o download, baixe o `SHA256SUMS` da mesma versão e execute `sha256sum -c SHA256SUMS` no mesmo diretório.
 
 Abra **Ventoinhas Acer Nitro** pelo menu de aplicativos. Os controles de ventoinha e CoolBoost funcionam sem senha na sessão local ativa. A instalação e a configuração do módulo exigem autenticação administrativa.
 
+## Atualizações via APT
+
+Adicione o repositório assinado uma vez. Em seguida, o APT pode instalar o aplicativo ou atualizar uma instalação anterior do `.deb`.
+
+```sh
+repo=https://vitorvscr.github.io/acer-fan-control
+wget "$repo/acer-fan-control-archive.asc"
+wget "$repo/acer-fan-control.sources"
+gpg --show-keys --with-fingerprint acer-fan-control-archive.asc
+```
+
+Confira a impressão digital da chave antes de adicioná-la: `78CECA3886748D289AAADD4EC85AFA9A8C3BD098`.
+
+```sh
+sudo install -d -m755 /etc/apt/keyrings
+sudo install -m644 acer-fan-control-archive.asc /etc/apt/keyrings/
+sudo install -m644 acer-fan-control.sources /etc/apt/sources.list.d/
+sudo apt update
+sudo apt install acer-fan-control
+```
+
+As próximas versões assinadas entram nas atualizações normais do Ubuntu. Para atualizar só este aplicativo, use `sudo apt install --only-upgrade acer-fan-control` depois de `sudo apt update`.
+
 ## GitHub Packages
 
 A mesma versão está no [GitHub Container Registry](https://github.com/users/vitorvscr/packages/container/package/acer-fan-control) como artefato OCI. Para baixar por linha de comando com o [ORAS](https://oras.land/):
 
 ```sh
-oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.1
+oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.2
 sha256sum -c SHA256SUMS
 ```
 
@@ -41,6 +66,10 @@ Na tela azul, escolha **Enroll MOK**, confira a impressão digital em **View Key
 ## Compilação
 
 Com Rust, Cargo e o pacote `libgtk-4-dev` instalados, execute `./build.sh` para gerar o pacote em `dist/`. O GitHub Actions executa os testes com `cargo test --locked` e guarda o `.deb` e seu checksum como artefatos da execução. Tags `vMAJOR.MINOR.PATCH` publicam a versão correspondente em Releases e Packages.
+
+### Manutenção do repositório APT
+
+Após publicar uma Release, confira o SHA-256 do `.deb` e execute `scripts/build-apt-repo.sh ARQUIVO.deb IMPRESSÃO_DIGITAL DIRETÓRIO` em uma máquina com a chave de assinatura e `dpkg-dev` instalados. Use o checkout do branch `gh-pages` como diretório para preservar os pacotes anteriores. Publique somente os arquivos resultantes. O script renova a validade dos índices por um ano a cada assinatura.
 
 ## Licença
 

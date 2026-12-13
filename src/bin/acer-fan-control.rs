@@ -397,6 +397,7 @@ fn activate(app: &gtk::Application) {
         .default_width(790)
         .default_height(770)
         .build();
+    window.set_icon_name(Some(APP_ID));
     let provider = gtk::CssProvider::new();
     provider.load_from_data(".dashboard { padding: 24px; } .sensor { padding: 17px; border: 1px solid alpha(currentColor, .16); border-radius: 14px; } .value { font-weight: bold; font-size: 1.2em; } .hero { font-size: 1.9em; font-weight: bold; }");
     gtk::style_context_add_provider_for_display(

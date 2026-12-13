@@ -19,6 +19,9 @@ for unit in acer-fan-control.service acer-fan-control.socket; do
     install -Dm644 "data/$unit" "$stage/usr/lib/systemd/system/$unit"
 done
 install -Dm644 data/io.github.vitorvscr.AcerFanControl.desktop "$stage/usr/share/applications/io.github.vitorvscr.AcerFanControl.desktop"
+for icon in data/icons/*/apps/io.github.vitorvscr.AcerFanControl.png; do
+    install -Dm644 "$icon" "$stage/usr/share/icons/hicolor/${icon#data/icons/}"
+done
 install -Dm644 data/io.github.vitorvscr.AcerFanControl.policy "$stage/usr/share/polkit-1/actions/io.github.vitorvscr.AcerFanControl.policy"
 install -Dm644 LICENSE "$stage/usr/share/doc/acer-fan-control/copyright"
 mkdir -p "$output_dir"
