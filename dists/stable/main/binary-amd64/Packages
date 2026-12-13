@@ -66,3 +66,20 @@ Description: Fan controls for the Acer Nitro AN515-44
  GTK hardware monitor with automatic, minimum and maximum fan modes
  and firmware CoolBoost. Uses the Linux acpi_call kernel module.
 
+Package: acer-fan-control
+Version: 0.3.7
+Architecture: amd64
+Maintainer: Vitor Santos da Cruz <33767387+vitorvscr@users.noreply.github.com>
+Depends: libc6 (>= 2.39), libgcc-s1, libgtk-4-1 (>= 4.10), libglib2.0-0t64, libcairo2, hicolor-icon-theme, gtk-update-icon-cache, systemd, pkexec, kmod, acpi-call-dkms, mokutil, shim-signed, openssl, sudo, x-terminal-emulator
+Filename: pool/main/a/acer-fan-control/acer-fan-control_0.3.7_amd64.deb
+Size: 622684
+MD5sum: 7a35bdd279f24795bf9ef93126c6e93f
+SHA1: 64af356bfd034007242a02c24e568ef075b3f6e1
+SHA256: c3cb0b7189eec485cff2b4fa5b6facd0cb25fd35171c760f19e7845a5188a55e
+Section: utils
+Priority: optional
+Homepage: https://github.com/vitorvscr/acer-fan-control
+Description: Fan controls for the Acer Nitro AN515-44
+ GTK hardware monitor with automatic, minimum and maximum fan modes
+ and firmware CoolBoost. Uses the Linux acpi_call kernel module.
+
