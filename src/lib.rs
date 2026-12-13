@@ -21,6 +21,8 @@ pub struct Status {
     pub gpu_rpm: Option<u32>,
     pub coolboost: Option<bool>,
     pub mode: String,
+    #[serde(default)]
+    pub manual: [Option<u8>; 2],
     pub remaining: u64,
     pub notice: String,
 }

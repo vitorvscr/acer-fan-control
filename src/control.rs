@@ -25,6 +25,7 @@ pub struct Control<T> {
     fans: T,
     pub mode: Mode,
     notice: &'static str,
+    manual: [Option<u8>; 2],
 }
 
 fn safe_temperature([cpu, gpu, _, _]: [Option<u32>; 4]) -> bool {
@@ -49,12 +50,14 @@ impl<T: Fans> Control<T> {
             fans,
             mode: Mode::Auto,
             notice: "",
+            manual: [None; 2],
         }
     }
 
     pub fn automatic(&mut self) -> Result<()> {
         self.fans.auto()?;
         self.mode = Mode::Auto;
+        self.manual = [None; 2];
         Ok(())
     }
 
@@ -77,6 +80,7 @@ impl<T: Fans> Control<T> {
             "max" => {
                 self.fans.maximum()?;
                 self.mode = Mode::Max(now + Duration::from_secs(60));
+                self.manual = [None; 2];
             }
             "min" => self.custom(Some(35), Some(35), Mode::Min)?,
             "coolboost-on" | "coolboost-off" => {
@@ -112,6 +116,7 @@ impl<T: Fans> Control<T> {
             self.automatic()?;
             return Err(error);
         }
+        self.manual = [cpu, gpu];
         Ok(())
     }
 
@@ -132,6 +137,7 @@ impl<T: Fans> Control<T> {
             remaining,
             coolboost: self.fans.coolboost(),
             mode: self.mode.name().into(),
+            manual: self.manual,
             notice: self.notice.into(),
         }
     }
@@ -196,11 +202,13 @@ mod tests {
         assert!(control.command("min", now).is_err());
         fans.temperature.set(Some(54));
         assert!(control.command("custom auto 20", now).is_err());
-        control.command("custom auto 70", now).unwrap();
+        control.command("custom auto 71", now).unwrap();
+        assert_eq!(control.status(now).manual, [None, Some(71)]);
         fans.temperature.set(Some(70));
         control.protect(now).unwrap();
         assert_eq!(control.mode, Mode::Auto);
         assert_eq!(*fans.writes.borrow(), ["custom", "auto"]);
+        assert_eq!(control.status(now).manual, [None; 2]);
     }
 
     #[test]

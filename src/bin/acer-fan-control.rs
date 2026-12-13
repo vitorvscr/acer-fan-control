@@ -23,6 +23,10 @@ fn label(text: &str, class: &str) -> gtk::Label {
     label
 }
 
+fn blade_step(rpm: f64, seconds: f64) -> f64 {
+    2.48 * (1.0 - (-rpm / 2300.0).exp()) * seconds
+}
+
 struct Card {
     widget: gtk::Box,
     fan: gtk::DrawingArea,
@@ -31,6 +35,7 @@ struct Card {
     range: gtk::Label,
     rpm: Rc<Cell<u32>>,
     phase: Rc<Cell<f64>>,
+    animated_rpm: Cell<f64>,
     history: Rc<RefCell<VecDeque<(Option<u32>, Option<u32>)>>>,
 }
 
@@ -145,6 +150,7 @@ impl Card {
             range,
             rpm,
             phase,
+            animated_rpm: Cell::new(0.0),
             history,
         }
     }
@@ -186,12 +192,19 @@ impl Card {
         self.chart.queue_draw();
     }
 
-    fn animate(&self) {
-        if self.rpm.get() == 0 {
+    fn animate(&self, elapsed: Duration) {
+        let rpm = self.rpm.get();
+        if rpm == 0 {
+            self.animated_rpm.set(0.0);
             return;
         }
+        let seconds = elapsed.as_secs_f64().min(0.18);
+        let blend = 1.0 - (-seconds / 0.18).exp();
+        let animated = self.animated_rpm.get();
+        let rpm = animated + (f64::from(rpm) - animated) * blend;
+        self.animated_rpm.set(rpm);
         self.phase
-            .set((self.phase.get() + (f64::from(self.rpm.get()) / 475.0).min(14.0) / 6.0) % TAU);
+            .set((self.phase.get() + blade_step(rpm, seconds)) % TAU);
         self.fan.queue_draw();
     }
 }
@@ -216,6 +229,61 @@ enum Update {
     Control(Option<String>),
     Setup(String, bool),
     Profile(String, bool),
+}
+
+struct FanCommands {
+    job: mpsc::Sender<Job>,
+    busy: Cell<bool>,
+    pending: RefCell<Option<String>>,
+    delay: RefCell<Option<glib::SourceId>>,
+}
+
+impl FanCommands {
+    fn send_pending(&self) {
+        if self.busy.get() || self.delay.borrow().is_some() {
+            return;
+        }
+        if let Some(action) = self.pending.take() {
+            self.busy.set(self.job.send(Job::Control(action)).is_ok());
+        }
+    }
+
+    fn cancel_pending(&self) {
+        if let Some(delay) = self.delay.take() {
+            delay.remove();
+        }
+        self.pending.take();
+    }
+
+    fn send(&self, action: String) {
+        self.cancel_pending();
+        self.pending.replace(Some(action));
+        self.send_pending();
+    }
+
+    fn adjust(self: &Rc<Self>, settings: [Option<u8>; 2]) {
+        let [cpu, gpu] =
+            settings.map(|speed| speed.map_or_else(|| "auto".into(), |value| value.to_string()));
+        self.pending.replace(Some(format!("custom {cpu} {gpu}")));
+        if self.delay.borrow().is_some() {
+            return;
+        }
+        self.send_pending();
+        let queue = Rc::downgrade(self);
+        self.delay.replace(Some(glib::timeout_add_local_once(
+            Duration::from_millis(140),
+            move || {
+                if let Some(queue) = queue.upgrade() {
+                    queue.delay.take();
+                    queue.send_pending();
+                }
+            },
+        )));
+    }
+
+    fn is_idle(&self) -> bool {
+        !self.busy.get() && self.pending.borrow().is_none() && self.delay.borrow().is_none()
+    }
 }
 
 fn background(jobs: Receiver<Job>, updates: async_channel::Sender<Update>) {
@@ -362,14 +430,15 @@ fn activate(app: &gtk::Application) {
     let (job, jobs) = mpsc::channel();
     let (updates, update) = async_channel::unbounded();
     std::thread::spawn(move || background(jobs, updates));
-    let busy = Rc::new(Cell::new(false));
+    let commands = Rc::new(FanCommands {
+        job: job.clone(),
+        busy: Cell::new(false),
+        pending: RefCell::new(None),
+        delay: RefCell::new(None),
+    });
     let action = {
-        let (job, busy) = (job.clone(), busy.clone());
-        move |name: String| {
-            if !busy.replace(true) {
-                let _ = job.send(Job::Control(name));
-            }
-        }
+        let commands = commands.clone();
+        move |name: String| commands.send(name)
     };
     content.append(&label("Modo das ventoinhas", "title-3"));
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -387,17 +456,54 @@ fn activate(app: &gtk::Application) {
 
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
     row.set_homogeneous(true);
-    let custom = ["CPU automático", "GPU automático"].map(|text| {
+    let desired = Rc::new(Cell::new([None; 2]));
+    let syncing = Rc::new(Cell::new(false));
+    let custom = ["CPU", "GPU"].map(|name| {
+        let index = usize::from(name == "GPU");
         let box_ = gtk::Box::new(gtk::Orientation::Vertical, 3);
-        let automatic = gtk::CheckButton::with_label(text);
+        let automatic = gtk::CheckButton::with_label(&format!("{name} automático"));
         automatic.set_active(true);
-        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 35.0, 100.0, 5.0);
+        automatic.set_sensitive(false);
+        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 35.0, 100.0, 1.0);
+        scale.set_digits(0);
         scale.set_draw_value(true);
         scale.set_value(55.0);
         scale.set_sensitive(false);
+        scale.set_tooltip_text(Some(&format!("Velocidade da ventoinha da {name} (%)")));
+        let queue_adjustment = {
+            let (commands, desired) = (commands.clone(), desired.clone());
+            move |value| {
+                let mut settings = desired.get();
+                if settings[index] != value {
+                    settings[index] = value;
+                    desired.set(settings);
+                    commands.adjust(settings);
+                }
+            }
+        };
         automatic.connect_toggled({
-            let scale = scale.clone();
-            move |button| scale.set_sensitive(!button.is_active())
+            let (scale, syncing, adjust) =
+                (scale.downgrade(), syncing.clone(), queue_adjustment.clone());
+            move |button| {
+                if !syncing.get() {
+                    if let Some(scale) = scale.upgrade() {
+                        adjust((!button.is_active()).then(|| scale.value().round() as u8));
+                    }
+                }
+            }
+        });
+        scale.connect_value_changed({
+            let (automatic, syncing) = (automatic.downgrade(), syncing.clone());
+            move |scale| {
+                if !syncing.get() {
+                    if let Some(automatic) = automatic.upgrade() {
+                        syncing.set(true);
+                        automatic.set_active(false);
+                        syncing.set(false);
+                        queue_adjustment(Some(scale.value().round() as u8));
+                    }
+                }
+            }
         });
         box_.append(&automatic);
         box_.append(&scale);
@@ -405,23 +511,6 @@ fn activate(app: &gtk::Application) {
         (automatic, scale)
     });
     content.append(&row);
-    let apply = gtk::Button::with_label("Aplicar controle personalizado");
-    apply.set_sensitive(false);
-    apply.connect_clicked({
-        let action = action.clone();
-        move |_| {
-            let value = |index: usize| {
-                let (check, scale) = &custom[index];
-                if check.is_active() {
-                    "auto".into()
-                } else {
-                    format!("{:.0}", scale.value())
-                }
-            };
-            action(format!("custom {} {}", value(0), value(1)));
-        }
-    });
-    content.append(&apply);
 
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let available = profile_output("list");
@@ -527,15 +616,19 @@ fn activate(app: &gtk::Application) {
             let poll = refresh.clone();
             let (cpu, gpu) = cards.clone();
             let animation = animation.clone();
+            let mut last_frame = Instant::now();
             timers.borrow_mut().extend([
                 glib::timeout_add_seconds_local(2, move || {
                     poll();
                     glib::ControlFlow::Continue
                 }),
                 glib::timeout_add_local(Duration::from_millis(167), move || {
+                    let now = Instant::now();
+                    let elapsed = now - last_frame;
+                    last_frame = now;
                     if animation.is_active() {
-                        cpu.animate();
-                        gpu.animate();
+                        cpu.animate(elapsed);
+                        gpu.animate(elapsed);
                     }
                     glib::ControlFlow::Continue
                 }),
@@ -563,6 +656,7 @@ fn activate(app: &gtk::Application) {
         move |_| stop()
     });
     let weak = window.downgrade();
+    let close_commands = commands.clone();
     let updates_handle = glib::MainContext::default().spawn_local(async move {
         let mut ready = false;
         let mut notice = None;
@@ -594,7 +688,7 @@ fn activate(app: &gtk::Application) {
                         fahrenheit,
                     );
                     for (button, mode) in &modes {
-                        button.set_sensitive(ready && !busy.get());
+                        button.set_sensitive(ready && !commands.busy.get());
                         if status.mode == *mode {
                             button.add_css_class("suggested-action");
                         } else {
@@ -602,13 +696,28 @@ fn activate(app: &gtk::Application) {
                         }
                     }
                     boost_status.set(status.coolboost);
-                    boost.set_sensitive(ready && !busy.get() && status.coolboost.is_some());
+                    boost
+                        .set_sensitive(ready && !commands.busy.get() && status.coolboost.is_some());
                     boost.set_label(match status.coolboost {
                         Some(true) => "CoolBoost ligado",
                         Some(false) => "CoolBoost desligado",
                         None => "CoolBoost indisponível",
                     });
-                    apply.set_sensitive(ready && !busy.get());
+                    for (automatic, scale) in &custom {
+                        automatic.set_sensitive(ready);
+                        scale.set_sensitive(ready);
+                    }
+                    if ready && commands.is_idle() {
+                        desired.set(status.manual);
+                        syncing.set(true);
+                        for ((automatic, scale), speed) in custom.iter().zip(status.manual) {
+                            automatic.set_active(speed.is_none());
+                            if let Some(speed) = speed {
+                                scale.set_value(f64::from(speed));
+                            }
+                        }
+                        syncing.set(false);
+                    }
                     let message = if let Some(error) = &notice {
                         format!("{error}")
                     } else if !ready {
@@ -629,9 +738,10 @@ fn activate(app: &gtk::Application) {
                     status_label.set_label(&message);
                 }
                 Update::Control(error) => {
-                    busy.set(false);
+                    commands.busy.set(false);
+                    commands.send_pending();
                     notice = error;
-                    if window.is_mapped() {
+                    if window.is_mapped() && commands.is_idle() {
                         refresh();
                     }
                 }
@@ -653,6 +763,7 @@ fn activate(app: &gtk::Application) {
         }
     });
     window.connect_close_request(move |_| {
+        close_commands.cancel_pending();
         stop();
         updates_handle.abort();
         glib::Propagation::Proceed
@@ -669,4 +780,68 @@ fn main() -> glib::ExitCode {
     let app = gtk::Application::builder().application_id(APP_ID).build();
     app.connect_activate(activate);
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blade_speed_increases_without_aliasing_at_six_frames_per_second() {
+        let frame = 0.18;
+        assert_eq!(blade_step(0.0, frame), 0.0);
+        assert!(blade_step(3000.0, frame) < blade_step(5750.0, frame));
+        assert!(blade_step(5750.0, frame) < blade_step(6500.0, frame));
+        assert!(blade_step(12_000.0, frame) < TAU / 14.0);
+    }
+
+    #[test]
+    fn slider_applies_immediately_then_coalesces_intermediate_values() {
+        let (job, messages) = mpsc::channel();
+        let queue = Rc::new(FanCommands {
+            job,
+            busy: Cell::new(false),
+            pending: RefCell::new(None),
+            delay: RefCell::new(None),
+        });
+        let context = glib::MainContext::default();
+        let _guard = context.acquire().unwrap();
+
+        queue.adjust([Some(51), None]);
+        queue.adjust([Some(52), None]);
+        queue.adjust([Some(53), None]);
+        assert!(
+            matches!(messages.try_recv(), Ok(Job::Control(action)) if action == "custom 51 auto")
+        );
+        assert!(messages.try_recv().is_err());
+        queue.busy.set(false);
+        while queue.delay.borrow().is_some() {
+            context.iteration(true);
+        }
+        assert!(
+            matches!(messages.try_recv(), Ok(Job::Control(action)) if action == "custom 53 auto")
+        );
+        assert!(messages.try_recv().is_err());
+    }
+
+    #[test]
+    fn busy_control_keeps_only_the_latest_requested_action() {
+        let (job, messages) = mpsc::channel();
+        let queue = FanCommands {
+            job,
+            busy: Cell::new(false),
+            pending: RefCell::new(None),
+            delay: RefCell::new(None),
+        };
+        queue.send("custom 51 auto".into());
+        queue.send("custom 53 auto".into());
+        queue.send("auto".into());
+        assert!(
+            matches!(messages.try_recv(), Ok(Job::Control(action)) if action == "custom 51 auto")
+        );
+        assert!(messages.try_recv().is_err());
+        queue.busy.set(false);
+        queue.send_pending();
+        assert!(matches!(messages.try_recv(), Ok(Job::Control(action)) if action == "auto"));
+    }
 }
