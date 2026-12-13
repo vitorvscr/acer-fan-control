@@ -1,0 +1,31 @@
+name: Build Debian package
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust and GTK build dependencies
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup override set stable
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev
+      - name: Validate and build
+        run: |
+          for script in build.sh src/acer-fan-setup debian/postinst debian/postrm debian/prerm; do
+            sh -n "$script"
+          done
+          cargo test --locked
+          ./build.sh
+          dpkg-deb --info dist/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: acer-fan-control-deb
+          path: dist/*.deb
+          if-no-files-found: error

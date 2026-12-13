@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop acer-fan-control.socket acer-fan-control.service
+fi

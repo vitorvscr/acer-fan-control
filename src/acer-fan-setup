@@ -1,0 +1,86 @@
+#!/bin/sh
+set -eu
+export LC_ALL=C
+
+configure() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "Execute com sudo para configurar o módulo."
+        return 1
+    fi
+    if [ "$(cat /sys/class/dmi/id/product_name)" != "Nitro AN515-44" ]; then
+        echo "Este app suporta o Acer Nitro AN515-44."
+        return 1
+    fi
+    state="$(/usr/libexec/acer-fan-control/fan-service secure-boot-state)"
+    case "$state" in
+        disabled|enrolled|unknown)
+            if modprobe acpi_call && [ -e /proc/acpi/call ]; then
+                systemctl reset-failed acer-fan-control.service 2>/dev/null || :
+                systemctl start acer-fan-control.socket
+                echo "Módulo pronto. Volte ao app para controlar as ventoinhas."
+                return
+            fi
+            echo "Não foi possível carregar o módulo. Confira a saída do modprobe acima."
+            if [ "$state" = enrolled ]; then
+                echo "A chave já está cadastrada. Confira a assinatura com dkms status e modinfo acpi_call."
+            fi
+            return 1
+            ;;
+    esac
+
+    key=/var/lib/shim-signed/mok/MOK.der
+    private_key=/var/lib/shim-signed/mok/MOK.priv
+    if [ "$state" != pending ] && { [ ! -r "$key" ] || [ ! -r "$private_key" ]; }; then
+        echo "Vou preparar uma chave local do Ubuntu e recompilar o módulo acpi_call."
+        set -- /usr/src/acpi-call-*/dkms.conf
+        if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            echo "O código do módulo DKMS não foi encontrado. Reinstale acpi-call-dkms."
+            return 1
+        fi
+        source_dir=${1%/dkms.conf}
+        version=${source_dir##*/acpi-call-}
+        kernel="$(uname -r)"
+        if [ -e "$key" ] || [ -e "$private_key" ]; then
+            backup="$(mktemp -d /var/lib/shim-signed/mok-backup.XXXXXXXX)"
+            for file in "$key" "$private_key"; do
+                if [ -e "$file" ]; then cp -p -- "$file" "$backup/"; fi
+            done
+            echo "Os arquivos MOK restantes foram preservados em $backup."
+        fi
+        if dkms status -m acpi-call -v "$version" -k "$kernel" | grep -Eq '(installed|built)'; then
+            dkms unbuild -m acpi-call -v "$version" -k "$kernel"
+        fi
+        dkms install -m acpi-call -v "$version" -k "$kernel"
+        if [ ! -r "$key" ]; then
+            echo "O DKMS não criou um certificado no local esperado pelo Ubuntu."
+            return 1
+        fi
+    fi
+
+    fingerprint="$(openssl x509 -inform DER -in "$key" -noout -fingerprint -sha1 | cut -d= -f2)"
+    if [ -z "$fingerprint" ]; then
+        echo "Não consegui ler a impressão digital da chave MOK."
+        return 1
+    fi
+    if ! mokutil --list-new | grep -Fiq "$fingerprint"; then
+        echo "O Ubuntu vai pedir uma senha temporária para cadastrar a chave nesta máquina."
+        update-secureboot-policy --enroll-key
+    fi
+    if ! mokutil --list-new | grep -Fiq "$fingerprint"; then
+        echo "O cadastro da chave não foi agendado."
+        return 1
+    fi
+
+    printf '\nReinicie o computador para concluir a configuração.\n'
+    printf 'Na tela azul, selecione Enroll MOK → View Key e confira a impressão digital:\n%s\n' "$fingerprint"
+    printf 'Em seguida, selecione Continue → Yes, digite a senha temporária e escolha Reboot.\n'
+    printf 'Ao voltar ao Ubuntu, abra Ventoinhas Acer Nitro novamente.\n'
+}
+
+if [ "${1:-}" = --terminal ]; then
+    sudo -- /usr/bin/acer-fan-setup || echo "A configuração encontrou um erro."
+    printf '\nPressione Enter para fechar. '
+    read -r ignored || :
+else
+    configure
+fi
