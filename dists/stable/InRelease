@@ -7,19 +7,19 @@ Suite: stable
 Codename: stable
 Architectures: amd64
 Components: main
-Date: Sun, 13 Dec 2026 13:07:12 +0000
-Valid-Until: Mon, 13 Dec 2027 13:07:12 +0000
+Date: Sun, 13 Dec 2026 13:27:52 +0000
+Valid-Until: Mon, 13 Dec 2027 13:27:52 +0000
 Description: Acer Fan Control for Ubuntu amd64
 SHA256:
- 35a5fce4fd5d0869c81553f2d50731888799810a48108ef8316eba17fefa3e2b             2604 main/binary-amd64/Packages
- b439362801023180cc0f197aca876bcfa0a3c21a8a25e764f4b40d9d97883d61              843 main/binary-amd64/Packages.gz
+ 84cef97f125b082fe733469ba61e1ed0ec987594dfafd4c4119d175bc5969a82             3494 main/binary-amd64/Packages
+ fcd154bc53db6d0206674b778358c949ed5650326e0f1ae0a239200edde96d8a              948 main/binary-amd64/Packages.gz
 SHA512:
- 9095ebed92fdec77ddc8d60c0a9d2ad13c38e0e3210c4f700d236956948a9ec2774d07d3d4083c3f087161ab2851007c9629a18aa43397674a758a5ff24e205d             2604 main/binary-amd64/Packages
- a6d6bfaf31188e1aa4f9446faf2662b470c201e7e9bc2c61f2af92fe3bde11b26c9dc4c6e2fea083c53aa6f12258f9bdb6cc662513e0128b6415dedb265196b0              843 main/binary-amd64/Packages.gz
+ b5b806b445b6672eaf43e5d6856266add1eb41a150690d5d328faa51aa3c80b87d8770a74206e4ac80842b180a11dd79103df3eb9a5a8cd5603db363a21ae964             3494 main/binary-amd64/Packages
+ 751b1b8ae7bd74bf7b704a88f1abebf162ec124d9ec6347ee4b945a6d37b2aa13f7ae8d9601182d9205c5ae8623013be7b5ed1e6819d79e5f6c1fa08a66dfaab              948 main/binary-amd64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYIAB0WIQR4zso4hnSNKJqq3U7IWvqajDvQmAUCax6YgAAKCRDIWvqajDvQ
-mIzaAP93u8qn8/PQR6km7Z+RQ3mYQ5bar6GgnkR4R1aXetMhvgEA13wISxL1Xsai
-MYC38qNYjOctF3iH+Tk1siimEtQ0XQo=
-=9FXk
+iHUEARYIAB0WIQR4zso4hnSNKJqq3U7IWvqajDvQmAUCax6dWAAKCRDIWvqajDvQ
+mPqvAP9iYKRCCLgZ2GChr+FQSus/TkEOIvcLPhwMxIfx34E7QgEAh/h+5JA1DB5y
+IO5Yie1xm+Dv7I7hfo0x/Wdvog6nZAc=
+=TNup
 -----END PGP SIGNATURE-----
