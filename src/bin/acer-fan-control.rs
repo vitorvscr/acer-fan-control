@@ -24,7 +24,7 @@ fn label(text: &str, class: &str) -> gtk::Label {
 }
 
 fn blade_step(rpm: f64, seconds: f64) -> f64 {
-    2.48 * (1.0 - (-rpm / 2300.0).exp()) * seconds
+    8.0 * (1.0 - (-rpm / 3200.0).exp()) * seconds
 }
 
 struct Card {
@@ -198,7 +198,7 @@ impl Card {
             self.animated_rpm.set(0.0);
             return;
         }
-        let seconds = elapsed.as_secs_f64().min(0.18);
+        let seconds = elapsed.as_secs_f64().min(0.05);
         let blend = 1.0 - (-seconds / 0.18).exp();
         let animated = self.animated_rpm.get();
         let rpm = animated + (f64::from(rpm) - animated) * blend;
@@ -235,12 +235,11 @@ struct FanCommands {
     job: mpsc::Sender<Job>,
     busy: Cell<bool>,
     pending: RefCell<Option<String>>,
-    delay: RefCell<Option<glib::SourceId>>,
 }
 
 impl FanCommands {
     fn send_pending(&self) {
-        if self.busy.get() || self.delay.borrow().is_some() {
+        if self.busy.get() {
             return;
         }
         if let Some(action) = self.pending.take() {
@@ -249,40 +248,22 @@ impl FanCommands {
     }
 
     fn cancel_pending(&self) {
-        if let Some(delay) = self.delay.take() {
-            delay.remove();
-        }
         self.pending.take();
     }
 
     fn send(&self, action: String) {
-        self.cancel_pending();
         self.pending.replace(Some(action));
         self.send_pending();
     }
 
-    fn adjust(self: &Rc<Self>, settings: [Option<u8>; 2]) {
+    fn adjust(&self, settings: [Option<u8>; 2]) {
         let [cpu, gpu] =
             settings.map(|speed| speed.map_or_else(|| "auto".into(), |value| value.to_string()));
-        self.pending.replace(Some(format!("custom {cpu} {gpu}")));
-        if self.delay.borrow().is_some() {
-            return;
-        }
-        self.send_pending();
-        let queue = Rc::downgrade(self);
-        self.delay.replace(Some(glib::timeout_add_local_once(
-            Duration::from_millis(140),
-            move || {
-                if let Some(queue) = queue.upgrade() {
-                    queue.delay.take();
-                    queue.send_pending();
-                }
-            },
-        )));
+        self.send(format!("custom {cpu} {gpu}"));
     }
 
     fn is_idle(&self) -> bool {
-        !self.busy.get() && self.pending.borrow().is_none() && self.delay.borrow().is_none()
+        !self.busy.get() && self.pending.borrow().is_none()
     }
 }
 
@@ -435,7 +416,6 @@ fn activate(app: &gtk::Application) {
         job: job.clone(),
         busy: Cell::new(false),
         pending: RefCell::new(None),
-        delay: RefCell::new(None),
     });
     let action = {
         let commands = commands.clone();
@@ -606,8 +586,6 @@ fn activate(app: &gtk::Application) {
     };
     let start = {
         let timers = timers.clone();
-        let cards = (cpu.clone(), gpu.clone());
-        let animation = animation.clone();
         let refresh = refresh.clone();
         move || {
             if !timers.borrow().is_empty() {
@@ -615,27 +593,61 @@ fn activate(app: &gtk::Application) {
             }
             refresh();
             let poll = refresh.clone();
-            let (cpu, gpu) = cards.clone();
-            let animation = animation.clone();
-            let mut last_frame = Instant::now();
-            timers.borrow_mut().extend([
-                glib::timeout_add_seconds_local(2, move || {
+            timers
+                .borrow_mut()
+                .push(glib::timeout_add_seconds_local(2, move || {
                     poll();
                     glib::ControlFlow::Continue
-                }),
-                glib::timeout_add_local(Duration::from_millis(167), move || {
-                    let now = Instant::now();
-                    let elapsed = now - last_frame;
-                    last_frame = now;
-                    if animation.is_active() {
-                        cpu.animate(elapsed);
-                        gpu.animate(elapsed);
-                    }
-                    glib::ControlFlow::Continue
-                }),
-            ]);
+                }));
         }
     };
+    let animation_tick = Rc::new(RefCell::new(None::<gtk::TickCallbackId>));
+    let sync_animation = {
+        let (cpu, gpu) = (cpu.clone(), gpu.clone());
+        let animation = animation.downgrade();
+        let tick = animation_tick.clone();
+        move |window: &gtk::ApplicationWindow| {
+            if !window.is_mapped()
+                || !window.is_active()
+                || !animation.upgrade().is_some_and(|button| button.is_active())
+            {
+                if let Some(callback) = tick.take() {
+                    callback.remove();
+                }
+            } else if tick.borrow().is_none() {
+                let (cpu, gpu) = (cpu.clone(), gpu.clone());
+                let previous = Cell::new(None);
+                let next = Cell::new(None);
+                let callback = window.add_tick_callback(move |_, clock| {
+                    const INTERVAL_US: i64 = 16_667;
+                    let now = clock.frame_time();
+                    let boundary = next.get().unwrap_or(now);
+                    // Allow for rounding and small jitter in the compositor's timestamps.
+                    if now + 500 >= boundary {
+                        next.set(Some((boundary + INTERVAL_US).max(now)));
+                        if let Some(last) = previous.replace(Some(now)) {
+                            let elapsed = Duration::from_micros((now - last).max(0) as u64);
+                            cpu.animate(elapsed);
+                            gpu.animate(elapsed);
+                        }
+                    }
+                    glib::ControlFlow::Continue
+                });
+                tick.replace(Some(callback));
+            }
+        }
+    };
+    window.connect_is_active_notify(sync_animation.clone());
+    window.connect_map(sync_animation.clone());
+    window.connect_unmap(sync_animation.clone());
+    animation.connect_toggled({
+        let window = window.downgrade();
+        move |_| {
+            if let Some(window) = window.upgrade() {
+                sync_animation(&window);
+            }
+        }
+    });
     window.connect_map({
         let (start, stop) = (start.clone(), stop.clone());
         move |widget| {
@@ -731,6 +743,11 @@ fn activate(app: &gtk::Application) {
                         "Velocidades personalizadas com proteção térmica.".into()
                     } else if !status.notice.is_empty() {
                         status.notice
+                    } else if matches!(status.cpu_temp, Some(70..))
+                        || matches!(status.gpu_temp, Some(65..))
+                    {
+                        "Ajuste manual pausado por temperatura. As ventoinhas estão em Automático."
+                            .into()
                     } else if sample.gpu.idle {
                         "GPU em repouso.".into()
                     } else {
@@ -741,6 +758,9 @@ fn activate(app: &gtk::Application) {
                 Update::Control(error) => {
                     commands.busy.set(false);
                     commands.send_pending();
+                    if let Some(message) = &error {
+                        status_label.set_label(message);
+                    }
                     notice = error;
                     if window.is_mapped() && commands.is_idle() {
                         refresh();
@@ -765,6 +785,9 @@ fn activate(app: &gtk::Application) {
     });
     window.connect_close_request(move |_| {
         close_commands.cancel_pending();
+        if let Some(callback) = animation_tick.take() {
+            callback.remove();
+        }
         stop();
         updates_handle.abort();
         glib::Propagation::Proceed
@@ -788,8 +811,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blade_speed_increases_without_aliasing_at_six_frames_per_second() {
-        let frame = 0.18;
+    fn blade_speed_increases_without_aliasing_after_a_delayed_frame() {
+        let frame = 0.05;
         assert_eq!(blade_step(0.0, frame), 0.0);
         assert!(blade_step(3000.0, frame) < blade_step(5750.0, frame));
         assert!(blade_step(5750.0, frame) < blade_step(6500.0, frame));
@@ -803,11 +826,7 @@ mod tests {
             job,
             busy: Cell::new(false),
             pending: RefCell::new(None),
-            delay: RefCell::new(None),
         });
-        let context = glib::MainContext::default();
-        let _guard = context.acquire().unwrap();
-
         queue.adjust([Some(51), None]);
         queue.adjust([Some(52), None]);
         queue.adjust([Some(53), None]);
@@ -816,9 +835,7 @@ mod tests {
         );
         assert!(messages.try_recv().is_err());
         queue.busy.set(false);
-        while queue.delay.borrow().is_some() {
-            context.iteration(true);
-        }
+        queue.send_pending();
         assert!(
             matches!(messages.try_recv(), Ok(Job::Control(action)) if action == "custom 53 auto")
         );
@@ -832,7 +849,6 @@ mod tests {
             job,
             busy: Cell::new(false),
             pending: RefCell::new(None),
-            delay: RefCell::new(None),
         };
         queue.send("custom 51 auto".into());
         queue.send("custom 53 auto".into());

@@ -109,10 +109,10 @@ impl<T: Fans> Control<T> {
         }
         ensure!(
             safe_temperature(self.fans.sensors()),
-            "Ajuste manual indisponível com essa temperatura ou sem leitura dos sensores."
+            "Ajuste manual pausado. Aguarde CPU abaixo de 70 °C e GPU abaixo de 65 °C, com os sensores disponíveis."
         );
         self.mode = mode;
-        if let Err(error) = self.fans.custom(cpu, gpu) {
+        if let Err(error) = self.fans.custom(self.manual, [cpu, gpu]) {
             self.automatic()?;
             return Err(error);
         }
@@ -153,6 +153,7 @@ mod tests {
         temperature: Cell<Option<u32>>,
         boost: Cell<bool>,
         writes: RefCell<Vec<&'static str>>,
+        speeds: RefCell<Vec<[Option<u8>; 2]>>,
     }
 
     impl Fans for &MockFans {
@@ -164,8 +165,9 @@ mod tests {
             self.writes.borrow_mut().push("max");
             Ok(())
         }
-        fn custom(&self, cpu: Option<u8>, gpu: Option<u8>) -> Result<()> {
-            assert!(cpu.is_some() || gpu.is_some());
+        fn custom(&self, _previous: [Option<u8>; 2], requested: [Option<u8>; 2]) -> Result<()> {
+            assert!(requested.iter().any(Option::is_some));
+            self.speeds.borrow_mut().push(requested);
             self.writes.borrow_mut().push("custom");
             Ok(())
         }
@@ -209,6 +211,22 @@ mod tests {
         assert_eq!(control.mode, Mode::Auto);
         assert_eq!(*fans.writes.borrow(), ["custom", "auto"]);
         assert_eq!(control.status(now).manual, [None; 2]);
+    }
+
+    #[test]
+    fn custom_speed_can_be_lowered_without_switching_the_other_fan() {
+        let fans = MockFans::default();
+        fans.temperature.set(Some(54));
+        let mut control = Control::new(&fans);
+        let now = Instant::now();
+        control.command("custom auto 90", now).unwrap();
+        control.command("custom auto 40", now).unwrap();
+        control.command("custom auto 75", now).unwrap();
+        assert_eq!(
+            *fans.speeds.borrow(),
+            [[None, Some(90)], [None, Some(40)], [None, Some(75)]]
+        );
+        assert_eq!(control.status(now).manual, [None, Some(75)]);
     }
 
     #[test]

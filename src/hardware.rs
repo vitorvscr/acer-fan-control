@@ -75,7 +75,7 @@ fn decode(raw: &str) -> Result<u64> {
 pub trait Fans {
     fn auto(&self) -> Result<()>;
     fn maximum(&self) -> Result<()>;
-    fn custom(&self, cpu: Option<u8>, gpu: Option<u8>) -> Result<()>;
+    fn custom(&self, previous: [Option<u8>; 2], requested: [Option<u8>; 2]) -> Result<()>;
     fn sensors(&self) -> [Option<u32>; 4];
     fn coolboost(&self) -> Option<bool>;
     fn set_coolboost(&self, on: bool) -> Result<()>;
@@ -144,12 +144,15 @@ impl Fans for Firmware {
     fn maximum(&self) -> Result<()> {
         self.behavior(0x820009)
     }
-    fn custom(&self, cpu: Option<u8>, gpu: Option<u8>) -> Result<()> {
-        let cpu_mode = if cpu.is_some() { 3 } else { 1 };
-        let gpu_mode = if gpu.is_some() { 3 } else { 1 };
-        self.behavior(9 | cpu_mode << 16 | gpu_mode << 22)?;
-        for (fan, speed) in [(1, cpu), (4, gpu)] {
-            if let Some(speed) = speed {
+    fn custom(&self, previous: [Option<u8>; 2], requested: [Option<u8>; 2]) -> Result<()> {
+        let mode_changed =
+            previous.map(|speed| speed.is_some()) != requested.map(|speed| speed.is_some());
+        if mode_changed {
+            let [cpu, gpu] = requested.map(|speed| if speed.is_some() { 3 } else { 1 });
+            self.behavior(9 | cpu << 16 | gpu << 22)?;
+        }
+        for ((fan, before), after) in [1, 4].into_iter().zip(previous).zip(requested) {
+            if let Some(speed) = after.filter(|_| mode_changed || before != after) {
                 Self::call(&self.gaming, 16, 8, fan | (u64::from(speed) << 8))?;
             }
         }

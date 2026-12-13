@@ -7,3 +7,9 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     deb-systemd-invoke start acer-fan-control.socket || :
 fi
+
+if [ "$1" = configure ]; then
+    # Make the new artwork discoverable before notifying the desktop about the launcher.
+    gtk-update-icon-cache --force /usr/share/icons/hicolor
+    touch /usr/share/applications/io.github.vitorvscr.AcerFanControl.desktop
+fi
