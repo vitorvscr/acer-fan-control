@@ -18,7 +18,7 @@ As barras de CPU e GPU aplicam os ajustes em passos de 1% conforme você as move
 Baixe o arquivo `.deb` em [Releases](https://github.com/vitorvscr/acer-fan-control/releases/latest). No diretório do download, instale com:
 
 ```sh
-sudo apt install ./acer-fan-control_0.3.2_amd64.deb
+sudo apt install ./acer-fan-control_0.3.5_amd64.deb
 ```
 
 Para verificar o download, baixe o `SHA256SUMS` da mesma versão e execute `sha256sum -c SHA256SUMS` no mesmo diretório.
@@ -53,7 +53,7 @@ As próximas versões assinadas entram nas atualizações normais do Ubuntu. Par
 A mesma versão está no [GitHub Container Registry](https://github.com/users/vitorvscr/packages/container/package/acer-fan-control) como artefato OCI. Para baixar por linha de comando com o [ORAS](https://oras.land/):
 
 ```sh
-oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.2
+oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.5
 sha256sum -c SHA256SUMS
 ```
 
