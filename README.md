@@ -1,18 +1,35 @@
 # Ventoinhas Acer Nitro
 
+[![Build](https://github.com/vitorvscr/acer-fan-control/actions/workflows/build.yml/badge.svg)](https://github.com/vitorvscr/acer-fan-control/actions/workflows/build.yml)
+[![Versão](https://img.shields.io/github/v/release/vitorvscr/acer-fan-control)](https://github.com/vitorvscr/acer-fan-control/releases/latest)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
+
+**Compatibilidade** · Acer Nitro AN515-44 com Ubuntu 24.04 ou mais recente, amd64. Testado em um AN515-44 com Ubuntu 26.04.
+
 Painel GTK para acompanhar temperatura, uso e rotação das ventoinhas da CPU e da GPU dedicada no Acer Nitro AN515-44 com Ubuntu. A animação de cada ventoinha acompanha a rotação informada pelo firmware. O uso da GPU NVIDIA depende do driver e pode ficar indisponível quando a GPU está em repouso.
 
 **Automático** entrega o controle ao firmware. **Máximo** ativa a rotação máxima por 60 segundos. **Mínimo** usa 35% e restaura o automático se a CPU atingir 70 °C, a GPU atingir 65 °C ou uma leitura de temperatura ficar indisponível. **CoolBoost** ativa ou desativa o recurso do firmware.
 
 ## Instalação
 
-Em **Actions**, abra uma execução bem-sucedida de **Build Debian package** e baixe o artefato **acer-fan-control-deb**. Extraia o ZIP e instale o pacote pelo terminal, dentro da pasta extraída.
+Baixe o arquivo `.deb` em [Releases](https://github.com/vitorvscr/acer-fan-control/releases/latest). No diretório do download, instale com:
 
 ```sh
 sudo apt install ./acer-fan-control_0.3.0_amd64.deb
 ```
 
+Para verificar o download, baixe o `SHA256SUMS` da mesma versão e execute `sha256sum -c SHA256SUMS` no mesmo diretório.
+
 Abra **Ventoinhas Acer Nitro** pelo menu de aplicativos. Os controles de ventoinha e CoolBoost funcionam sem senha na sessão local ativa. A instalação e a configuração do módulo exigem autenticação administrativa.
+
+## GitHub Packages
+
+A mesma versão está no [GitHub Container Registry](https://github.com/users/vitorvscr/packages/container/package/acer-fan-control) como artefato OCI. Para baixar por linha de comando com o [ORAS](https://oras.land/):
+
+```sh
+oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.0
+sha256sum -c SHA256SUMS
+```
 
 ## Secure Boot
 
@@ -22,7 +39,7 @@ Na tela azul, escolha **Enroll MOK**, confira a impressão digital em **View Key
 
 ## Compilação
 
-Com Rust, Cargo e o pacote `libgtk-4-dev` instalados, execute `./build.sh` para gerar o pacote em `dist/`. O GitHub Actions executa o mesmo script e guarda o `.deb` como artefato da execução.
+Com Rust, Cargo e o pacote `libgtk-4-dev` instalados, execute `./build.sh` para gerar o pacote em `dist/`. O GitHub Actions executa os testes com `cargo test --locked` e guarda o `.deb` e seu checksum como artefatos da execução. Tags `vMAJOR.MINOR.PATCH` publicam a versão correspondente em Releases e Packages.
 
 ## Licença
 

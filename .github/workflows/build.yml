@@ -1,6 +1,16 @@
 name: Build Debian package
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the current package version to Releases and Packages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,6 +20,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: Install Rust and GTK build dependencies
         run: |
           rustup toolchain install stable --profile minimal
@@ -24,8 +37,91 @@ jobs:
           cargo test --locked
           ./build.sh
           dpkg-deb --info dist/*.deb
+          (cd dist && sha256sum *.deb > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: acer-fan-control-deb
-          path: dist/*.deb
+          path: |
+            dist/*.deb
+            dist/SHA256SUMS
           if-no-files-found: error
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    concurrency:
+      group: publish-debian-package
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: acer-fan-control-deb
+          path: dist
+      - uses: oras-project/setup-oras@v2
+        with:
+          version: 1.3.0
+      - name: Verify package and determine version
+        id: package
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          sha256sum --check SHA256SUMS
+          version=$(dpkg-deb -f ./*.deb Version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match package version $version" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Publish package to GitHub Packages
+        working-directory: dist
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.package.outputs.tag }}
+          REGISTRY: ${{ steps.package.outputs.registry }}
+        shell: bash
+        run: |
+          printf '%s' "$GHCR_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          deb=( *.deb )
+          oras push "$REGISTRY:$TAG" \
+            --image-spec v1.0 \
+            --artifact-type application/vnd.vitorvscr.acer-fan-control.deb.v1 \
+            --annotation "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --annotation "org.opencontainers.image.description=Debian package for Acer Fan Control" \
+            --annotation "org.opencontainers.image.licenses=MIT" \
+            --annotation "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --annotation "org.opencontainers.image.version=${TAG#v}" \
+            "${deb[0]}:application/vnd.debian.binary-package" \
+            "SHA256SUMS:text/plain"
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.package.outputs.tag }}
+        shell: bash
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            exit 0
+          fi
+          gh release create "$TAG" dist/*.deb dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Acer Fan Control $TAG" --generate-notes \
+            --notes 'Baixe o arquivo .deb para Ubuntu amd64. O arquivo SHA256SUMS permite verificar a integridade do download. Veja o README para instalação, compatibilidade e Secure Boot.'
