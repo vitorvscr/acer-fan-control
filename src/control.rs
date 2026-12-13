@@ -1,11 +1,10 @@
 use crate::{CPU_MIN_PERCENT, GPU_MIN_PERCENT, Status, hardware::Fans};
 use anyhow::{Result, ensure};
-use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Mode {
     Auto,
-    Max(Instant),
+    Max,
     Min,
     Custom,
 }
@@ -14,7 +13,7 @@ impl Mode {
     pub fn name(self) -> &'static str {
         match self {
             Self::Auto => "auto",
-            Self::Max(_) => "max",
+            Self::Max => "max",
             Self::Min => "min",
             Self::Custom => "custom",
         }
@@ -61,11 +60,8 @@ impl<T: Fans> Control<T> {
         Ok(())
     }
 
-    pub fn protect(&mut self, now: Instant) -> Result<()> {
-        if matches!(self.mode, Mode::Max(deadline) if now >= deadline) {
-            self.automatic()?;
-            self.notice = "O tempo do modo Máximo terminou.";
-        } else if matches!(self.mode, Mode::Min | Mode::Custom)
+    pub fn protect(&mut self) -> Result<()> {
+        if matches!(self.mode, Mode::Min | Mode::Custom)
             && !safe_temperature(self.fans.sensors())
         {
             self.automatic()?;
@@ -74,12 +70,12 @@ impl<T: Fans> Control<T> {
         Ok(())
     }
 
-    pub fn command(&mut self, action: &str, now: Instant) -> Result<()> {
+    pub fn command(&mut self, action: &str) -> Result<()> {
         match action {
             "auto" => self.automatic()?,
             "max" => {
                 self.fans.maximum()?;
-                self.mode = Mode::Max(now + Duration::from_secs(60));
+                self.mode = Mode::Max;
                 self.manual = [None; 2];
             }
             "min" => self.custom(Some(CPU_MIN_PERCENT), Some(GPU_MIN_PERCENT), Mode::Min)?,
@@ -124,21 +120,14 @@ impl<T: Fans> Control<T> {
         Ok(())
     }
 
-    pub fn status(&self, now: Instant) -> Status {
+    pub fn status(&self) -> Status {
         let [cpu_temp, gpu_temp, cpu_rpm, gpu_rpm] = self.fans.sensors();
-        let remaining = match self.mode {
-            Mode::Max(deadline) => deadline
-                .saturating_duration_since(now)
-                .as_millis()
-                .div_ceil(1000) as u64,
-            _ => 0,
-        };
         Status {
             cpu_temp,
             gpu_temp,
             cpu_rpm,
             gpu_rpm,
-            remaining,
+            remaining: 0,
             coolboost: self.fans.coolboost(),
             mode: self.mode.name().into(),
             manual: self.manual,
@@ -188,14 +177,16 @@ mod tests {
     }
 
     #[test]
-    fn maximum_expires_and_restores_automatic() {
+    fn maximum_stays_active_until_mode_change() {
         let fans = MockFans::default();
         let mut control = Control::new(&fans);
-        let now = Instant::now();
-        control.command("max", now).unwrap();
-        control.protect(now + Duration::from_secs(59)).unwrap();
-        assert_eq!(control.status(now + Duration::from_secs(59)).remaining, 1);
-        control.protect(now + Duration::from_secs(60)).unwrap();
+        control.command("max").unwrap();
+        for _ in 0..3600 {
+            control.protect().unwrap();
+        }
+        assert_eq!(control.mode, Mode::Max);
+        assert_eq!(*fans.writes.borrow(), ["max"]);
+        control.command("auto").unwrap();
         assert_eq!(control.mode, Mode::Auto);
         assert_eq!(*fans.writes.borrow(), ["max", "auto"]);
     }
@@ -204,17 +195,16 @@ mod tests {
     fn manual_refuses_hot_or_missing_sensors_and_rolls_back() {
         let fans = MockFans::default();
         let mut control = Control::new(&fans);
-        let now = Instant::now();
-        assert!(control.command("min", now).is_err());
+        assert!(control.command("min").is_err());
         fans.temperature.set(Some(54));
-        assert!(control.command("custom auto 20", now).is_err());
-        control.command("custom auto 71", now).unwrap();
-        assert_eq!(control.status(now).manual, [None, Some(71)]);
+        assert!(control.command("custom auto 20").is_err());
+        control.command("custom auto 71").unwrap();
+        assert_eq!(control.status().manual, [None, Some(71)]);
         fans.temperature.set(Some(70));
-        control.protect(now).unwrap();
+        control.protect().unwrap();
         assert_eq!(control.mode, Mode::Auto);
         assert_eq!(*fans.writes.borrow(), ["custom", "auto"]);
-        assert_eq!(control.status(now).manual, [None; 2]);
+        assert_eq!(control.status().manual, [None; 2]);
     }
 
     #[test]
@@ -222,15 +212,14 @@ mod tests {
         let fans = MockFans::default();
         fans.temperature.set(Some(54));
         let mut control = Control::new(&fans);
-        let now = Instant::now();
-        control.command("custom auto 90", now).unwrap();
-        control.command("custom auto 40", now).unwrap();
-        control.command("custom auto 75", now).unwrap();
+        control.command("custom auto 90").unwrap();
+        control.command("custom auto 40").unwrap();
+        control.command("custom auto 75").unwrap();
         assert_eq!(
             *fans.speeds.borrow(),
             [[None, Some(90)], [None, Some(40)], [None, Some(75)]]
         );
-        assert_eq!(control.status(now).manual, [None, Some(75)]);
+        assert_eq!(control.status().manual, [None, Some(75)]);
     }
 
     #[test]
@@ -238,21 +227,19 @@ mod tests {
         let fans = MockFans::default();
         fans.temperature.set(Some(54));
         let mut control = Control::new(&fans);
-        let now = Instant::now();
-        assert!(control.command("custom 64 35", now).is_err());
-        assert!(control.command("custom 65 34", now).is_err());
-        control.command("min", now).unwrap();
-        assert_eq!(control.status(now).manual, [Some(65), Some(35)]);
-        control.command("custom 65 35", now).unwrap();
+        assert!(control.command("custom 64 35").is_err());
+        assert!(control.command("custom 65 34").is_err());
+        control.command("min").unwrap();
+        assert_eq!(control.status().manual, [Some(65), Some(35)]);
+        control.command("custom 65 35").unwrap();
     }
 
     #[test]
     fn coolboost_is_confirmed_independently_of_fan_mode() {
         let fans = MockFans::default();
         let mut control = Control::new(&fans);
-        let now = Instant::now();
-        control.command("coolboost-on", now).unwrap();
-        assert_eq!(control.status(now).coolboost, Some(true));
+        control.command("coolboost-on").unwrap();
+        assert_eq!(control.status().coolboost, Some(true));
         assert_eq!(control.mode, Mode::Auto);
     }
 }

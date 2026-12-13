@@ -10,7 +10,7 @@
 
 Painel GTK para acompanhar temperatura, uso e rotação das ventoinhas da CPU e da GPU dedicada no Acer Nitro AN515-44 com Ubuntu. A animação de cada ventoinha acompanha a rotação informada pelo firmware. O uso da GPU NVIDIA depende do driver e pode ficar indisponível quando a GPU está em repouso.
 
-**Automático** entrega o controle ao firmware. **Máximo** ativa a rotação máxima por 60 segundos. **Mínimo** usa 65% na CPU e 35% na GPU e restaura o automático se a CPU atingir 70 °C, a GPU atingir 65 °C ou uma leitura de temperatura ficar indisponível. **CoolBoost** ativa ou desativa o recurso do firmware.
+**Automático** entrega o controle ao firmware. **Máximo** ativa a rotação máxima até você mudar de modo ou o serviço ser interrompido, mesmo se fechar a janela. **Mínimo** usa 65% na CPU e 35% na GPU e restaura o automático se a CPU atingir 70 °C, a GPU atingir 65 °C ou uma leitura de temperatura ficar indisponível. **CoolBoost** ativa ou desativa o recurso do firmware.
 As barras de CPU e GPU aplicam os ajustes em passos de 1% conforme você as move. Marque o controle automático de uma ventoinha para devolver somente ela ao firmware. Cada animação acelera e desacelera conforme a rotação medida.
 
 ## Instalação
@@ -18,7 +18,7 @@ As barras de CPU e GPU aplicam os ajustes em passos de 1% conforme você as move
 Baixe o arquivo `.deb` em [Releases](https://github.com/vitorvscr/acer-fan-control/releases/latest). No diretório do download, instale com:
 
 ```sh
-sudo apt install ./acer-fan-control_0.3.6_amd64.deb
+sudo apt install ./acer-fan-control_0.3.7_amd64.deb
 ```
 
 Para verificar o download, baixe o `SHA256SUMS` da mesma versão e execute `sha256sum -c SHA256SUMS` no mesmo diretório.
@@ -53,7 +53,7 @@ As próximas versões assinadas entram nas atualizações normais do Ubuntu. Par
 A mesma versão está no [GitHub Container Registry](https://github.com/users/vitorvscr/packages/container/package/acer-fan-control) como artefato OCI. Para baixar por linha de comando com o [ORAS](https://oras.land/):
 
 ```sh
-oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.6
+oras pull ghcr.io/vitorvscr/acer-fan-control:v0.3.7
 sha256sum -c SHA256SUMS
 ```
 

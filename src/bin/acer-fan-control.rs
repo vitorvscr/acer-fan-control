@@ -738,7 +738,7 @@ fn activate(app: &gtk::Application) {
                     } else if !ready {
                         sample.error.unwrap_or_else(|| "Módulo indisponível".into())
                     } else if status.mode == "max" {
-                        format!("Retorno ao automático em {} s.", status.remaining)
+                        "Rotação máxima ativa até trocar de modo ou reiniciar o serviço.".into()
                     } else if status.mode == "min" {
                         format!("CPU a {CPU_MIN_PERCENT}% e GPU a {GPU_MIN_PERCENT}% com proteção térmica.")
                     } else if status.mode == "custom" {

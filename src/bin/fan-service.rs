@@ -72,16 +72,15 @@ fn handle(stream: &UnixStream, control: &mut Control<Firmware>) -> Result<Reply>
     BufReader::new(stream).take(64).read_line(&mut line)?;
     ensure!(line.ends_with('\n'), "Comando incompleto");
     let action = line.trim();
-    let now = Instant::now();
     let status = if action == "sample" {
-        Some(control.status(now))
+        Some(control.status())
     } else {
         ensure!(is_root(stream), "Operação exige autorização");
         if matches!(action, "max" | "min") || action.starts_with("custom ") {
             // Preserve recovery information even if the process dies inside a firmware call.
             fs::write(MANUAL_MARKER, b"manual\n")?;
         }
-        let result = control.command(action, now);
+        let result = control.command(action);
         if control.mode == Mode::Auto && Path::new(MANUAL_MARKER).exists() {
             if result.is_err() {
                 control.automatic()?;
@@ -116,14 +115,14 @@ fn service() -> Result<()> {
         let now = Instant::now();
         let wake_at = match control.mode {
             Mode::Auto => idle,
-            Mode::Max(deadline) => deadline,
+            Mode::Max => now + Duration::from_secs(3600),
             Mode::Min | Mode::Custom => guard,
         };
         if now >= wake_at {
             if control.mode == Mode::Auto {
                 return Ok(());
             }
-            control.protect(now)?;
+            control.protect()?;
             guard = now + Duration::from_secs(1);
             if control.mode == Mode::Auto {
                 remove_marker()?;
