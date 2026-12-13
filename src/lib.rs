@@ -11,6 +11,8 @@ use std::time::Duration;
 
 pub const SOCKET: &str = "/run/acer-fan-control.sock";
 pub const MANUAL_MARKER: &str = "/run/acer-fan-control/manual";
+pub const CPU_MIN_PERCENT: u8 = 65;
+pub const GPU_MIN_PERCENT: u8 = 35;
 pub const MODEL: &str = "Nitro AN515-44";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

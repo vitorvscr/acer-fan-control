@@ -1,4 +1,4 @@
-use crate::{Status, hardware::Fans};
+use crate::{CPU_MIN_PERCENT, GPU_MIN_PERCENT, Status, hardware::Fans};
 use anyhow::{Result, ensure};
 use std::time::{Duration, Instant};
 
@@ -32,14 +32,14 @@ fn safe_temperature([cpu, gpu, _, _]: [Option<u32>; 4]) -> bool {
     matches!(cpu, Some(1..=69)) && matches!(gpu, Some(1..=64))
 }
 
-fn speed(value: &str) -> Result<Option<u8>> {
+fn speed(value: &str, minimum: u8, fan: &str) -> Result<Option<u8>> {
     if value == "auto" {
         return Ok(None);
     }
     let value: u8 = value.parse()?;
     ensure!(
-        (35..=100).contains(&value),
-        "O ajuste manual aceita de 35% a 100%."
+        (minimum..=100).contains(&value),
+        "O ajuste manual da {fan} aceita de {minimum}% a 100%."
     );
     Ok(Some(value))
 }
@@ -82,7 +82,7 @@ impl<T: Fans> Control<T> {
                 self.mode = Mode::Max(now + Duration::from_secs(60));
                 self.manual = [None; 2];
             }
-            "min" => self.custom(Some(35), Some(35), Mode::Min)?,
+            "min" => self.custom(Some(CPU_MIN_PERCENT), Some(GPU_MIN_PERCENT), Mode::Min)?,
             "coolboost-on" | "coolboost-off" => {
                 let enabled = action == "coolboost-on";
                 self.fans.set_coolboost(enabled)?;
@@ -94,7 +94,11 @@ impl<T: Fans> Control<T> {
             _ => {
                 let fields: Vec<_> = action.split_whitespace().collect();
                 match fields.as_slice() {
-                    ["custom", cpu, gpu] => self.custom(speed(cpu)?, speed(gpu)?, Mode::Custom)?,
+                    ["custom", cpu, gpu] => self.custom(
+                        speed(cpu, CPU_MIN_PERCENT, "CPU")?,
+                        speed(gpu, GPU_MIN_PERCENT, "GPU")?,
+                        Mode::Custom,
+                    )?,
                     _ => anyhow::bail!("Comando desconhecido"),
                 }
             }
@@ -227,6 +231,19 @@ mod tests {
             [[None, Some(90)], [None, Some(40)], [None, Some(75)]]
         );
         assert_eq!(control.status(now).manual, [None, Some(75)]);
+    }
+
+    #[test]
+    fn cpu_floor_is_enforced_for_minimum_and_custom_modes() {
+        let fans = MockFans::default();
+        fans.temperature.set(Some(54));
+        let mut control = Control::new(&fans);
+        let now = Instant::now();
+        assert!(control.command("custom 64 35", now).is_err());
+        assert!(control.command("custom 65 34", now).is_err());
+        control.command("min", now).unwrap();
+        assert_eq!(control.status(now).manual, [Some(65), Some(35)]);
+        control.command("custom 65 35", now).unwrap();
     }
 
     #[test]

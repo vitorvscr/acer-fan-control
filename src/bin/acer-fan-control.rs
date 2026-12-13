@@ -1,5 +1,5 @@
 use acer_fan_control::{
-    Status, request, secureboot,
+    CPU_MIN_PERCENT, GPU_MIN_PERCENT, Status, request, secureboot,
     stats::{Cpu, Gpu, GpuSample, cpu_frequency},
 };
 use gtk::{glib, prelude::*};
@@ -445,10 +445,12 @@ fn activate(app: &gtk::Application) {
         let automatic = gtk::CheckButton::with_label(&format!("{name} automático"));
         automatic.set_active(true);
         automatic.set_sensitive(false);
-        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 35.0, 100.0, 1.0);
+        let minimum = [CPU_MIN_PERCENT, GPU_MIN_PERCENT][index];
+        let scale =
+            gtk::Scale::with_range(gtk::Orientation::Horizontal, f64::from(minimum), 100.0, 1.0);
         scale.set_digits(0);
         scale.set_draw_value(true);
-        scale.set_value(55.0);
+        scale.set_value(f64::from(minimum));
         scale.set_sensitive(false);
         scale.set_tooltip_text(Some(&format!("Velocidade da ventoinha da {name} (%)")));
         let queue_adjustment = {
@@ -738,7 +740,7 @@ fn activate(app: &gtk::Application) {
                     } else if status.mode == "max" {
                         format!("Retorno ao automático em {} s.", status.remaining)
                     } else if status.mode == "min" {
-                        "Ventoinhas a 35% com proteção térmica.".into()
+                        format!("CPU a {CPU_MIN_PERCENT}% e GPU a {GPU_MIN_PERCENT}% com proteção térmica.")
                     } else if status.mode == "custom" {
                         "Velocidades personalizadas com proteção térmica.".into()
                     } else if !status.notice.is_empty() {
